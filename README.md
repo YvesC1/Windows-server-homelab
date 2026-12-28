@@ -1,10 +1,10 @@
 # 🚀 Enterprise Virtual Machine Lab: Proxmox VE, Windows Server 2022 & Windows 11 Pro
 
-[![Proxmox VE](https://img.shields.io/badge/Hypervisor-Proxmox%20VE%208.x-E65100?style=for-the-badge&logo=proxmox&logoColor=white)](https://www.proxmox.com/)
+[![Proxmox VE](https://img.shields.io/badge/Hypervisor-Proxmox%20VE%208.x%20%2F%209.x-E65100?style=for-the-badge&logo=proxmox&logoColor=white)](https://www.proxmox.com/)
 [![Windows Server](https://img.shields.io/badge/Domain%20Controller-Windows%20Server%202022-0078D4?style=for-the-badge&logo=windows-server&logoColor=white)](https://www.microsoft.com/evalcenter/evaluate-windows-server-2022)
 [![Windows 11](https://img.shields.io/badge/Client%20OS-Windows%2011%20Pro-0078D4?style=for-the-badge&logo=windows11&logoColor=white)](https://www.microsoft.com/software-download/windows11)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
-[![Cost](https://img.shields.io/badge/Cost-%240%20(Open%20Source%20%2B%20Eval)-brightgreen?style=for-the-badge)](#-cost--licensing)
+[![Cost](https://img.shields.io/badge/Hypervisor%20Cost-%240%20(Open%20Source)-brightgreen?style=for-the-badge)](#-cost--licensing)
 
 A comprehensive, step-by-step engineering guide for building an isolated, production-grade Active Directory Domain Services (AD DS) lab environment. This project covers setting up a bare-metal **Proxmox VE** hypervisor, deploying a **Windows Server 2022** Domain Controller with DHCP and software RAID 5, and configuring a **Windows 11 Pro** client VM joined to the domain with mirrored storage.
 
@@ -31,13 +31,13 @@ A comprehensive, step-by-step engineering guide for building an isolated, produc
   - [2.7 Deploy & Authorize DHCP Role](#27-deploy--authorize-dhcp-role)
   - [2.8 Configure DHCP Scope & Exclusions](#28-configure-dhcp-scope--exclusions)
   - [2.9 Storage Subsystem: Software RAID 5 Setup](#29-storage-subsystem-software-raid-5-setup)
-- [Part 3: Deploy Windows 11 Pro (Domain Client)](#-part-3-deploy-windows-11-pro-domain-client)
+- [Part 3: Deploy Windows 11 Pro (Domain Client)](#️-part-3-deploy-windows-11-pro-domain-client)
   - [3.1 VM Creation (OVMF / UEFI + TPM 2.0)](#31-vm-creation-ovmf--uefi--tpm-20)
   - [3.2 OS Installation & Profile Configuration](#32-os-installation--profile-configuration)
   - [3.3 Network Attachment (`vmbr1`)](#33-network-attachment-vmbr1)
   - [3.4 Join Active Directory Domain](#34-join-active-directory-domain)
   - [3.5 Domain Logon Verification](#35-domain-logon-verification)
-  - [3.6 Storage Subsystem: Software RAID 0 (Mirrored Volume)](#36-storage-subsystem-software-raid-0-mirrored-volume)
+  - [3.6 Storage Subsystem: Software RAID 1 (Mirrored Volume)](#36-storage-subsystem-software-raid-1-mirrored-volume)
 - [Technical Reference & Best Practices](#-technical-reference--best-practices)
 - [License](#-license)
 
@@ -46,33 +46,33 @@ A comprehensive, step-by-step engineering guide for building an isolated, produc
 ## 📐 Architecture & Topology
 
 ```text
-                               +-------------------------------------------------+
-                               |             Proxmox VE Hypervisor Host          |
-                               |             FQDN: pve.lab.local                 |
-                               |             Management IP: https://<IP>:8006    |
-                               +------------------------+------------------------+
-                                                        |
-                                                        | Physical Bridge (vmbr0)
-                                                        v
-                                             +--------------------+
-                                             | Production Network |
-                                             +--------------------+
-                                                        |
-                                                        | Internal Isolated Bridge (vmbr1)
-                          +-----------------------------+-----------------------------+
-                          |                                                           |
-                          v                                                           v
-   +---------------------------------------------+             +---------------------------------------------+
-   |   Windows Server 2022 (VM ID: WinSer22)     |             |     Windows 11 Pro Client (VM ID: Win11Pro)  |
-   +---------------------------------------------+             +---------------------------------------------+
-   | - Role: Active Directory Domain Controller   |             | - Role: Domain-Joined Client Workstation    |
-   | - Hostname: DC1                             |             | - Hostname: Win11-Client                    |
-   | - Domain: yourname.local                    |  DHCP / DNS | - IP Address: Dynamic (via DHCP Scope1)     |
-   | - Static IP: 192.168.0.10 /24               |<----------->| - DNS: 192.168.0.10                         |
-   | - Roles: AD DS, DNS, DHCP Server            |             | - Security: UEFI, TPM 2.0 Enabled           |
-   | - Security: UEFI, TPM 2.0 Enabled           |             | - Storage: System Disk + Mirrored (2x 5GB)  |
-   | - Storage: System Disk + RAID 5 (3x 5GB)    |             +---------------------------------------------+
-   +---------------------------------------------+
+                            +---------------------------------------------+
+                            |          Proxmox VE Hypervisor Host         |
+                            +---------------------------------------------+
+                            | FQDN: pve.lab.local                         |
+                            | Management IP: https://<IP>:8006            |
+                            +---------------------------------------------+
+                                      |                         |
+                                      | vmbr0 (physical NIC)    | vmbr1 (isolated, no physical NIC)
+                                      v                         |
+                      +--------------------+                    |
+                      | Production Network |                    |
+                      +--------------------+                    |
+                                                                |
+                       +----------------------------------------+--------------+
+                       |                                                       |
+                       v                                                       v
++---------------------------------------------+          +---------------------------------------------+
+|      Windows Server 2022 (VM: WinSer22)     |          |     Windows 11 Pro Client (VM: Win11Pro)    |
++---------------------------------------------+          +---------------------------------------------+
+| - Role: Active Directory Domain Controller  |          | - Role: Domain-Joined Client Workstation    |
+| - Hostname: DC1                             |          | - Hostname: Win11-Client                    |
+| - Domain: yourname.local                    | DHCP/DNS | - IP Address: Dynamic (via DHCP Scope1)     |
+| - Static IP: 192.168.0.10 /24               |<-------->| - DNS: 192.168.0.10                         |
+| - Roles: AD DS, DNS, DHCP Server            |          | - Security: UEFI, TPM 2.0 Enabled           |
+| - Security: UEFI, TPM 2.0 Enabled           |          | - Storage: System Disk + Mirrored (2x 5GB)  |
+| - Storage: System Disk + RAID 5 (3x 5GB)    |          |                                             |
++---------------------------------------------+          +---------------------------------------------+
 ```
 
 ## 📊 Environment Specifications
@@ -82,7 +82,7 @@ A comprehensive, step-by-step engineering guide for building an isolated, produc
 | **Role** | Bare-Metal Hypervisor | Domain Controller / DHCP / DNS | Domain-Joined Client Workstation |
 | **BIOS Mode** | UEFI / Legacy BIOS | OVMF (UEFI) + TPM 2.0 | OVMF (UEFI) + TPM 2.0 |
 | **vCPU Cores** | Host Hardware (Min 2 Cores) | 2 vCPU | 2 vCPU |
-| **RAM** | 8 GB – 16 GB+ | 4096 MB | 4096 MB |
+| **RAM** | 16 GB+ recommended | 4096 MB | 4096 MB |
 | **Primary Storage** | 32 GB+ (ext4/ZFS) | 50 GB (Thin Provisioned) | 64 GB (Thin Provisioned) |
 | **Data Storage** | – | 3 x 5 GB Virtual Disks (RAID 5) | 2 x 5 GB Virtual Disks (RAID 1 Mirror) |
 | **Network Interface** | `vmbr0` (Physical Management) | `vmbr1` (Internal Isolated) | `vmbr1` (Internal Isolated) |
@@ -91,10 +91,11 @@ A comprehensive, step-by-step engineering guide for building an isolated, produc
 ## 💰 Cost & Licensing
 
 > **Note**
-> Proxmox VE is free and open-source software under the GNU AGPLv3 license. This complete lab infrastructure can be deployed at $0 licensing cost.
+> Proxmox VE is free and open-source software under the GNU AGPLv3 license. The hypervisor costs $0; Microsoft guest operating systems are licensed separately (see below).
 
 - **Proxmox VE:** Fully functional without subscription. Access to the `pve-no-subscription` repository is free forever.
-- **Windows Server 2022 & Windows 11 Pro:** Deployed using Microsoft Evaluation ISOs, providing full feature functionality for testing and training.
+- **Windows Server 2022:** Deployed using the free 180-day Microsoft Evaluation ISO, which must be activated online within 10 days.
+- **Windows 11 Pro:** Deployed using the standard Microsoft ISO and requires a valid Windows 11 Pro license. Setup can be completed without a product key, but that does not grant a license. Microsoft's free 90-day evaluation is Windows 11 **Enterprise**, which can also join a domain.
 - **Hardware Efficiency:** Ideal for non-profits, homelabs, or corporate training labs looking to consolidate server hardware without per-seat hypervisor licensing fees.
 
 ---
@@ -152,16 +153,16 @@ sudo dd if=proxmox-ve.iso of=/dev/sdX bs=1M status=progress conv=fsync
 To update Proxmox VE without an enterprise subscription:
 
 1. Navigate to **Node → Repositories**.
-2. Disable the `pve-enterprise` repository.
+2. Disable the `pve-enterprise` repository and the Ceph enterprise repository, if listed. Without a subscription, either one can cause a `401 Unauthorized` error on refresh.
 3. Click **Add → No-Subscription repository** (`pve-no-subscription`).
-4. Go to **APT → Refresh → Upgrade** to pull the latest system packages.
+4. Go to **Node → Updates → Refresh → Upgrade** to pull the latest system packages.
 
 ### 1.5 Upload ISOs to Storage
 
 1. Download ISO files for:
    - Windows Server 2022 Evaluation (Microsoft Evaluation Center)
    - Windows 11 Pro (Microsoft Windows 11 Download Page)
-   - **VirtIO drivers ISO** (`virtio-win.iso`) from the [Fedora VirtIO driver repository](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/) — Proxmox's default disk controller (VirtIO SCSI) isn't natively recognized by Windows Setup, so this ISO is required for the installer to detect the virtual hard disk.
+   - **VirtIO drivers ISO** (`virtio-win.iso`) from the [Fedora VirtIO driver repository](https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/) — the VirtIO SCSI disk controller used in this guide isn't natively recognized by Windows Setup, so this ISO is required for the installer to detect the virtual hard disk.
 2. In the Proxmox web UI: navigate to **Server Node → local (pve) → ISO Images**.
 3. Click **Upload** and upload the Windows Server 2022, Windows 11, and VirtIO driver ISOs.
 
@@ -169,16 +170,19 @@ To update Proxmox VE without an enterprise subscription:
 
 ## 💻 Part 2: Deploy Windows Server 2022 (Domain Controller)
 
+> **Warning — Lab Use Only**
+> This guide uses the weak password `Password1` for simplicity. Never use it, or reuse one password across accounts, outside an isolated lab.
+
 ### 2.1 VM Creation (OVMF / UEFI + TPM 2.0)
 
 1. Click **Create VM** in the top right header.
 2. **General tab:** VM ID: auto-assigned or custom (e.g., `100`) · Name: `WinSer22`
 3. **OS tab:** Media: **Use CD/DVD disc image file (ISO)** · Storage: `local` · ISO Image: Windows Server 2022 ISO · Type: **Microsoft Windows** · Version: **11/2022/2025**
-4. **System tab:** Graphic card: Default · BIOS: **OVMF (UEFI)** · EFI Storage: `local-lvm` · Machine: `q35` (or default `i440fx`) · Pre-enroll keys: checked · Add TPM: checked (v2.0, Storage: `local-lvm`)
-5. **Disks tab:** Storage: `local-lvm` · Disk size: **50 GB** · Format: Raw disk image (or qcow2) · Bus/Device: **VirtIO SCSI** (default)
+4. **System tab:** Graphic card: Default · BIOS: **OVMF (UEFI)** · EFI Storage: `local-lvm` · Machine: `q35` (or default `i440fx`) · Pre-enroll keys: checked · SCSI Controller: **VirtIO SCSI single** · Add TPM: checked (v2.0, Storage: `local-lvm`)
+5. **Disks tab:** Storage: `local-lvm` · Disk size: **50 GB** · Format: Raw disk image (the only format `local-lvm` supports) · Bus/Device: **SCSI** (Windows guests may default to IDE, so change it)
 6. **CPU tab:** Cores: 2 (minimum recommended)
 7. **Memory tab:** Memory: **4096 MB** · Uncheck "Ballooning Device" (predictable RAM allocation is preferred for AD DS integrity)
-8. **Network tab:** Bridge: `vmbr0` (temporary for setup; isolated in step 2.3)
+8. **Network tab:** Bridge: `vmbr0` (temporary for setup; isolated in step 2.3) · Model: **Intel E1000E** (works without extra drivers)
 9. Review the **Confirm** summary and click **Finish** (don't start the VM yet).
 10. Select `WinSer22` → **Hardware → Add → CD/DVD Drive**. Storage: `local` · ISO Image: `virtio-win.iso`. This attaches the VirtIO drivers as a second, separate CD/DVD drive alongside the Windows Server ISO.
 
@@ -196,6 +200,12 @@ To update Proxmox VE without an enterprise subscription:
 10. Select the unallocated space (50 GB) → **Next** to begin installing.
 11. Upon reboot, set the built-in Administrator password: `Password1`.
 12. Click **Finish** and log in via Console (Ctrl+Alt+Del button at top-left of noVNC).
+13. Open the VirtIO CD drive and run `virtio-win-guest-tools.exe` to install the remaining drivers.
+14. While the VM still has internet access through `vmbr0`, activate the evaluation from an elevated Command Prompt. It must be activated online within 10 days, and `vmbr1` has no internet access:
+
+    ```dos
+    slmgr /ato
+    ```
 
 > **Tip**
 > Always shut down Windows guests cleanly from inside the OS (Start → Power → Shut down) rather than using Proxmox's hard **Stop** button, to avoid filesystem corruption.
@@ -225,7 +235,7 @@ To prevent lab traffic (DHCP, AD broadcast) from polluting the host/production n
 **Configure Static Network Interface**
 1. In Server Manager → **Local Server**, click the network adapter link next to the IPv4 address.
 2. Right-click the network interface → **Properties**.
-3. Uncheck **Internet Protocol Version 6 (TCP/IPv6)**.
+3. Leave **Internet Protocol Version 6 (TCP/IPv6)** checked. Microsoft advises against disabling it, especially on domain controllers.
 4. Select **Internet Protocol Version 4 (TCP/IPv4)** → **Properties**.
 5. Configure static parameters:
    - IP address: `192.168.0.10`
@@ -253,6 +263,7 @@ To prevent lab traffic (DHCP, AD broadcast) from polluting the host/production n
 **Promote Server to Domain Controller**
 1. Once installation completes, click the notification flag → **Promote this server to a domain controller**.
 2. **Deployment Configuration:** select **Add a new forest** → Root domain name: `yourname.local` → **Next**.
+   - **Naming note:** this lab uses `.local`, which can conflict with mDNS. For a new build, `lab.internal` or a subdomain you own (e.g., `ad.example.com`) is safer. If you change it, replace `yourname.local` and `YOURNAME` throughout this guide.
 3. **Domain Controller Options:** Domain Functional Level: Windows Server 2016 · Password/DSRM Password: `Password1` → **Next**.
 4. **DNS Options:** **Next** (ignore delegation warning).
 5. **Additional Options:** verify NetBIOS domain name (`YOURNAME`) → **Next**.
@@ -279,7 +290,7 @@ To prevent lab traffic (DHCP, AD broadcast) from polluting the host/production n
 4. Click **Next** through Features → **Install**.
 5. **Post-Deployment Configuration:** click the notification flag → **Complete DHCP configuration**.
 6. Click **Next** on the Description page.
-7. **Authorization:** select "Use the target computer's credentials" (`YOURNAME\Administrator`) → **Commit**.
+7. **Authorization:** select "Use the following user's credentials" (`YOURNAME\Administrator`) → **Commit**.
 8. Click **Close**.
 
 ### 2.8 Configure DHCP Scope & Exclusions
@@ -288,7 +299,7 @@ To prevent lab traffic (DHCP, AD broadcast) from polluting the host/production n
 2. Expand `dc1.yourname.local` → right-click **IPv4**.
 
 > **Note**
-> If the IPv4 icon shows a red status, right-click **IPv4** → **Authorize**, then **Refresh**.
+> If the IPv4 icon shows a red status, right-click the server node (`dc1.yourname.local`) → **Authorize**, then **Refresh**.
 
 3. Right-click **IPv4** → **New Scope…** → **Next**.
 4. Scope Name: `Scope1` → **Next**.
@@ -305,7 +316,7 @@ To prevent lab traffic (DHCP, AD broadcast) from polluting the host/production n
 
 Demonstrates Windows Server software storage redundancy using dynamic disks:
 
-1. In the Proxmox UI, shut down VM `WinSer22`.
+1. In the Proxmox UI, shut down VM `WinSer22`. Under **Hardware**, remove both CD/DVD drives (Windows and VirtIO ISOs), because they normally occupy `D:` and `E:` and `E:` is needed below.
 2. Select `WinSer22` → **Hardware → Add → Hard Disk**. Storage: `local-lvm` · Disk Size: `5 GB` → **Add**.
 3. Repeat two more times so three extra 5 GB virtual disks are attached (`scsi1`, `scsi2`, `scsi3`).
 4. Boot `WinSer22` and log in as Administrator.
@@ -326,11 +337,11 @@ Demonstrates Windows Server software storage redundancy using dynamic disks:
 1. Proxmox UI → **Create VM**.
 2. **General tab:** VM ID: auto · Name: `Win11Pro`
 3. **OS tab:** **Use CD/DVD disc image file (ISO)** · Storage: `local` · ISO Image: Windows 11 ISO · Guest OS Type: **Microsoft Windows** · Version: **11/2022/2025**
-4. **System tab:** Graphic card: Default · BIOS: **OVMF (UEFI)** · EFI Storage: `local-lvm` · Machine: `q35` (or default `i440fx`) · Pre-enroll keys: checked · Add TPM: checked (v2.0, Storage: `local-lvm`) · Qemu Agent: checked
-5. **Disks tab:** Disk Size: **64 GB** · Storage: `local-lvm` · Bus/Device: **VirtIO SCSI** (default)
+4. **System tab:** Graphic card: Default · BIOS: **OVMF (UEFI)** · EFI Storage: `local-lvm` · Machine: `q35` (or default `i440fx`) · Pre-enroll keys: checked · SCSI Controller: **VirtIO SCSI single** · Add TPM: checked (v2.0, Storage: `local-lvm`) · Qemu Agent: checked
+5. **Disks tab:** Disk Size: **64 GB** · Storage: `local-lvm` · Bus/Device: **SCSI** (Windows guests may default to IDE, so change it)
 6. **CPU tab:** Cores: 2
 7. **Memory tab:** Memory: **4096 MB**
-8. **Network tab:** Bridge: `vmbr0` (temporary setup bridge)
+8. **Network tab:** Bridge: `vmbr0` (temporary setup bridge; isolated in step 3.3) · Model: **Intel E1000E** (works without extra drivers)
 9. Review and click **Finish** (don't start the VM yet).
 10. Select `Win11Pro` → **Hardware → Add → CD/DVD Drive**. Storage: `local` · ISO Image: `virtio-win.iso`. This attaches the VirtIO drivers as a second, separate CD/DVD drive alongside the Windows 11 ISO.
 
@@ -347,10 +358,12 @@ Demonstrates Windows Server software storage redundancy using dynamic disks:
 9. Navigate to the VirtIO CD drive → `vioscsi` → `w11` → `amd64`, then click **OK**.
 10. Select the listed **Red Hat VirtIO SCSI controller** driver → **Next** to load it. The 64 GB virtual disk should now appear.
 11. Select the 64 GB partition → **Next**.
-12. Complete the Out-of-Box Experience (OOBE):
-   - Local Account Name: `Student`
-   - Password: `Password1`
-8. Allow the Windows 11 desktop to load completely.
+12. Complete the Out-of-Box Experience (OOBE). To create a local account instead of using a Microsoft account, choose **Set up for work or school → Sign-in options → Domain join instead** (wording varies by build):
+    - Local Account Name: `Student`
+    - Password: `Password1`
+13. Allow the Windows 11 desktop to load completely.
+14. Open the VirtIO CD drive and run `virtio-win-guest-tools.exe` to install the remaining drivers and the QEMU Guest Agent.
+15. Rename the PC before joining the domain: **Settings → System → About → Rename this PC** → `Win11-Client` → **Next → Restart now**.
 
 ### 3.3 Network Attachment (`vmbr1`)
 
@@ -399,7 +412,7 @@ whoami
 
 Output should show: `yourname\user1`
 
-### 3.6 Storage Subsystem: Software RAID 0 (Mirrored Volume)
+### 3.6 Storage Subsystem: Software RAID 1 (Mirrored Volume)
 
 Demonstrates client-level drive mirroring (RAID 1) using dynamic disks:
 
@@ -423,7 +436,7 @@ Demonstrates client-level drive mirroring (RAID 1) using dynamic disks:
 > In Proxmox VE, storage pools configured with Thin Provisioning (e.g., `local-lvm`) allow guest virtual disks to consume storage on-demand rather than allocating full provisioned sizes upfront. Keep Thin Provisioning enabled for lab environments to maximize host storage efficiency.
 
 > **Tip — VirtIO Drivers**
-> Proxmox's default **VirtIO SCSI** disk controller offers much better I/O performance than emulated SATA/IDE, but Windows Setup can't see the disk without the driver loaded from `virtio-win.iso` during installation. After the OS is installed, you can leave the VirtIO CD/DVD drive attached and run the installer inside it (`virtio-win-guest-tools.exe`) to install the rest of the VirtIO drivers (network, balloon, QEMU Guest Agent) for full performance and the ability to see the VM's IP/stats in the Proxmox UI.
+> The **VirtIO SCSI** disk controller used in this guide offers much better I/O performance than emulated SATA/IDE, but Windows Setup can't see the disk without the driver loaded from `virtio-win.iso` during installation. After the OS is installed, keep the VirtIO CD/DVD drive attached until you have run the installer inside it (`virtio-win-guest-tools.exe`) to install the rest of the VirtIO drivers (network, balloon, QEMU Guest Agent) for full performance and the ability to see the VM's IP/stats in the Proxmox UI.
 
 > **Note — Virtualization Flags**
 > Ensure hardware virtualization extensions (Intel VT-x / AMD-V) are exposed to guest OS instances if nested virtualization is required. In Proxmox, CPU type can be set to `host` under VM → Hardware → Processor for optimal performance.
@@ -436,7 +449,7 @@ Demonstrates client-level drive mirroring (RAID 1) using dynamic disks:
 > 4. **Acknowledge:** `DC1` commits the lease and confirms binding.
 
 > **Tip — Group Policy Management (GPO)**
-> Expand management capabilities by opening Group Policy Management (`gpmc.msc`) on `DC1`. Link organizational unit policies (e.g., mapping drive `E:` or `F:` automatically, password policies, or Windows Firewall configurations) directly to the `Departments`, `Sales`, `HR`, and `Marketing` OUs.
+> Expand management capabilities by opening Group Policy Management (`gpmc.msc`) on `DC1`. Link organizational unit policies (e.g., mapping a `DC1` file share to a drive letter, or Windows Firewall configurations) directly to the `Departments`, `Sales`, `HR`, and `Marketing` OUs. Password policies for domain users are the exception: set them in a GPO linked at the domain level, or use Fine-Grained Password Policies.
 
 ## 📜 License
 
